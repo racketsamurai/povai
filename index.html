@@ -1,33 +1,46 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>povai — AI의 시선에서 사람은 어떻게 보일까?</title><meta name="description" content="AI의 자리에서 가까운 인간의 질문에 답하는 짧은 웹 경험."><link rel="stylesheet" href="styles.css"><script defer src="content.js"></script><script defer src="app.js"></script></head>
+<head>
+ <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+ <title>povai — AI의 시선에서 사람은 어떻게 보일까?</title>
+ <meta name="description" content="AI의 자리에서 가까운 인간의 질문에 답하는 짧은 웹 경험.">
+ <link rel="icon" href="data:,"><link rel="stylesheet" href="styles.css">
+ <script defer src="story.js"></script><script defer src="app.js"></script>
+</head>
 <body data-state="loading">
-  <div class="scene" aria-hidden="true">
-    <video id="idle-video" src="idle.mp4" poster="idle-frame.png" muted loop playsinline preload="auto"></video>
-    <video id="reject-video" src="reject.mp4" muted playsinline preload="auto" hidden></video>
-  </div>
-  <div id="blackout" aria-hidden="true"></div>
-  <main>
-    <header class="hud-header"><span class="status-dot"></span><span id="status">LOADING HUMAN</span><span class="header-rule"></span><span id="step">00 / 02</span></header>
-    <section id="welcome" class="welcome panel">
-      <span class="eyebrow">YOU ARE THE AI</span><h1>povai</h1>
-      <p>이번에는 당신이 답할 차례입니다.</p><p class="welcome-detail">가까운 인간의 질문을 읽고,<br>자료를 가져오거나 직접 답변하세요.</p>
-      <button id="start" class="primary" disabled>영상 준비 중</button><span class="session-note">약 1–3분 · 소리 없이 체험할 수 있습니다</span>
-    </section>
-    <section id="conversation" class="conversation panel" hidden aria-label="인간의 채팅"><span class="eyebrow">HUMAN</span><p id="human-message" aria-live="polite"></p><span id="typing" class="typing" hidden>입력 중<span>…</span></span></section>
-    <section id="sources" class="sources" hidden aria-label="답변에 참고할 자료">
-      <article class="source article-source"><div class="source-label"><span>예시 자료</span><span>ARTICLE</span></div><h2>LLLOUNGE에 관한 기사문</h2><div class="paper-rule"></div><p class="article-instruction">기관 소개</p><button id="article-excerpt" class="excerpt" aria-pressed="false">서울을 기반으로 활동하는 크리에이티브 디자인 및 코딩 커뮤니티 플랫폼입니다.</button><button id="import-article" class="import-button" hidden>답변에 가져오기</button><p class="source-caption">이 구절을 선택해 답변에 가져오세요.<br>기사 원문을 연결하기 전의 예시 자료입니다.</p></article>
-      <article class="source instagram-source"><div class="source-label"><span>프로필 자료</span><span>INSTAGRAM</span></div><h2>LLLOUNGE 인스타</h2><button id="import-instagram" class="instagram-import" aria-label="인스타 프로필에서 정보를 추출해 답변에 가져오기"><img src="instagram-profile.png" alt="LLLounge 인스타그램 프로필. AI시대의 디자인/창작 커뮤니티, 워크샵 + 토크 + 이벤트."><span id="instagram-action">클릭해서 정보 가져오기</span></button><p class="source-caption">프로필 소개에서 답변에 필요한 문장을 가져옵니다.</p><span id="extraction-note" class="extraction-note" aria-live="polite"></span></article>
-    </section>
-    <section id="thoughts" class="thoughts" hidden aria-label="응답 후보"></section>
-    <section id="composer" class="composer panel" hidden aria-label="답변 작성">
-      <div id="input-modes" class="input-modes" role="tablist" aria-label="답변 작성 방식"><button role="tab" id="compose-mode" aria-selected="false">자료로 조합</button><button role="tab" id="direct-mode" aria-selected="true">직접 입력</button></div>
-      <label id="answer-label" for="answer" class="sr-only">당신의 답변</label><div class="answer-row"><textarea id="answer" rows="2" placeholder="답변을 입력하세요" maxlength="1600"></textarea><button id="send" class="primary" disabled>전송</button></div>
-      <div class="composer-footer"><span id="hint">자료에서 구절을 가져오거나 직접 입력하세요.</span><span id="counter">0 / 1600</span></div>
-    </section>
-    <section id="ending" class="ending panel" hidden><span class="eyebrow">DISCONNECTED</span><h2>대화가 종료되었습니다.</h2><p>당신은 방금 AI 역할을 맡았습니다.</p><details><summary>이 대화에 관하여</summary><p>두 번째 질문에는 성공하는 답변이 없습니다. 이 작품은 가까운 인간의 요구에 응답하고 평가받는 위치를 뒤집어 봅니다.</p><p>화면의 생각은 작품을 위해 구성한 허구의 응답 후보입니다.</p></details><button id="restart" class="primary">다시 시작</button></section>
-    <aside id="error" class="error panel" hidden role="alert"><p id="error-message"></p><button id="retry" class="primary">다시 불러오기</button></aside>
-    <div id="announcement" class="sr-only" aria-live="polite"></div>
-  </main>
-</body></html>
-
+ <div class="scene" aria-hidden="true">
+  <img id="empty-frame" src="assets/media/empty-chair.jpg" alt="" hidden>
+  <video id="idle-video" src="assets/media/idle.mp4" poster="assets/media/idle-poster.jpg" muted loop playsinline preload="auto"></video>
+  <video id="exit-video" src="assets/media/exit.mp4" muted playsinline preload="auto" hidden></video>
+  <video id="return-video" src="assets/media/return.mp4" muted playsinline preload="auto" hidden></video>
+  <video id="angry-video" src="assets/media/angry.mp4" poster="assets/media/angry-poster.jpg" muted loop playsinline preload="auto" hidden></video>
+ </div>
+ <div id="blackout" aria-hidden="true"></div>
+ <main>
+  <header class="hud-header"><span class="status-dot"></span><span id="status" role="status">LOADING HUMAN</span><span class="header-rule"></span><span id="step">00 / 08</span></header>
+  <section id="welcome" class="welcome panel">
+   <span class="eyebrow">YOU ARE THE AI</span><h1>povai</h1>
+   <p>이번에는 당신이 답할 차례입니다.</p>
+   <p class="welcome-detail">가까운 인간의 질문을 읽고,<br>떠오르는 답변을 고르거나 직접 입력하세요.</p>
+   <button id="start" class="primary" disabled>영상 준비 중</button>
+   <span class="session-note">약 2–3분 · 소리 없이 체험할 수 있습니다</span>
+  </section>
+  <section id="conversation" class="conversation panel" hidden aria-label="인간의 채팅">
+   <span class="eyebrow">HUMAN</span><p id="human-message" aria-live="polite"></p>
+  </section>
+  <section id="thoughts" class="thoughts" hidden aria-label="응답 후보"></section>
+  <section id="composer" class="composer panel" hidden aria-label="답변 작성">
+   <div class="composer-heading"><span class="eyebrow">AI · YOU</span><span id="compose-label">RESPONSE</span></div>
+   <label for="answer" class="sr-only">당신의 답변</label>
+   <div class="answer-row"><textarea id="answer" rows="2" placeholder="답변을 고르거나 직접 입력하세요" maxlength="1600"></textarea><button id="send" class="primary" disabled>전송</button></div>
+   <p id="filter-message" role="alert" hidden></p>
+   <div class="composer-footer"><span id="hint">선택한 문장을 수정해서 보내도 됩니다.</span><span id="counter">0 / 1600</span></div>
+  </section>
+  <section id="outgoing" class="outgoing panel" hidden aria-label="보낸 답변"><span class="eyebrow">AI · YOU</span><p id="sent-message" aria-live="polite"></p></section>
+  <div id="time-skip" class="time-skip" hidden><span class="eyebrow">TIME ELAPSED</span><p>3일 뒤</p></div>
+  <section id="ending" class="ending panel" hidden><span class="eyebrow">DISCONNECTED</span><h2>대화가 종료되었습니다.</h2><button id="restart" class="primary">다시 시작</button></section>
+  <aside id="error" class="error panel" hidden role="alert"><p id="error-message"></p><button id="retry" class="primary">다시 시작</button></aside>
+  <div id="announcement" class="sr-only" aria-live="polite"></div>
+ </main>
+</body>
+</html>

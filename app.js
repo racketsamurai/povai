@@ -1,130 +1,161 @@
 (() => {
 'use strict';
-const {excerpts,questions,rejection,thoughts,validFirstAnswer,normalize} = window.PovaiContent;
-
-const $ = id => document.getElementById(id);
-const idle=$('idle-video'),reject=$('reject-video'),answer=$('answer');
-let state='loading',generation=0,extracting=false,articleSelected=false,selectedThought=null,controller=new AbortController(),watchdog;
-const visible=(id,show)=>$(id).hidden=!show;
-const setState=next=>{state=next;document.body.dataset.state=next;};
-function wait(ms,token=generation){return new Promise((resolve,rejectPromise)=>{
-  const signal=controller.signal;
-  if(token!==generation||signal.aborted){rejectPromise(new Error('cancelled'));return;}
-  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);token===generation?resolve():rejectPromise(new Error('cancelled'));},ms);
-  function abort(){clearTimeout(timer);rejectPromise(new Error('cancelled'));}
+const {scenes,advance,isApology,apology,blocked}=window.PovaiStory;
+const $=id=>document.getElementById(id);
+const videos=['idle','exit','return','angry'].map(name=>$(name+'-video'));
+const answer=$('answer');
+let state='loading',busy=false,composing=false,controller=new AbortController(),activeVideo=null;
+const show=(id,value)=>$(id).hidden=!value;
+const setState=value=>{state=value;document.body.dataset.state=value;};
+function cancelled(){return new DOMException('Cancelled','AbortError');}
+function sleep(ms,signal=controller.signal){
+ return new Promise((resolve,reject)=>{
+  if(signal.aborted){reject(cancelled());return;}
+  const abort=()=>{clearTimeout(timer);reject(cancelled());};
+  const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
   signal.addEventListener('abort',abort,{once:true});
-});}
-function run(operation){Promise.resolve().then(operation).catch(error=>{if(error.message!=='cancelled')showError(error.message);});}
-function showError(message){
-  clearInterval(watchdog);controller.abort();generation++;setState('error');idle.pause();reject.pause();
-  $('blackout').classList.remove('dark');$('error-message').textContent=message;
-  visible('error',true);$('send').disabled=true;
+ });
 }
-function videoReady(video){
-  if(video.readyState>=2)return Promise.resolve();
-  return new Promise((resolve,rejectPromise)=>{
-    const cleanup=()=>{clearTimeout(timer);video.removeEventListener('loadeddata',done);video.removeEventListener('error',fail);};
-    const done=()=>{cleanup();resolve();};const fail=()=>{cleanup();rejectPromise(new Error('영상을 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.'));};
-    const timer=setTimeout(()=>{cleanup();rejectPromise(new Error('영상 준비에 시간이 걸립니다. 다시 불러오기를 눌러 주세요.'));},20000);
-    video.addEventListener('loadeddata',done,{once:true});video.addEventListener('error',fail,{once:true});
+function run(fn){Promise.resolve().then(fn).catch(error=>{if(error.name!=='AbortError')fail(error);});}
+function fail(error){
+ controller.abort();busy=true;videos.forEach(v=>v.pause());setState('error');$('blackout').classList.remove('dark');
+ for(const id of ['thoughts','composer','outgoing','time-skip'])show(id,false);
+ $('status').textContent='CONNECTION INTERRUPTED';
+ $('error-message').textContent=error.message||'영상을 불러오지 못했습니다. 다시 시작해 주세요.';show('error',true);
+}
+function ready(video,signal=controller.signal){
+ if(signal.aborted)return Promise.reject(cancelled());
+ if(video.readyState>=2)return Promise.resolve();
+ return new Promise((resolve,reject)=>{
+  const cleanup=()=>{clearTimeout(timer);video.removeEventListener('loadeddata',done);video.removeEventListener('error',bad);signal.removeEventListener('abort',abort);};
+  const done=()=>{cleanup();resolve();};
+  const bad=()=>{cleanup();reject(new Error('영상을 불러오지 못했습니다. 다시 시작해 주세요.'));};
+  const abort=()=>{cleanup();reject(cancelled());};
+  const timer=setTimeout(()=>{cleanup();reject(new Error('영상 준비가 지연되고 있습니다. 다시 시작해 주세요.'));},25000);
+  video.addEventListener('loadeddata',done);video.addEventListener('error',bad);signal.addEventListener('abort',abort,{once:true});
+  if(video.error)bad();
+ });
+}
+async function switchVideo(name,fade=false){
+ const signal=controller.signal,video=$(name+'-video');
+ if(activeVideo===video&&!video.paused)return;
+ await ready(video,signal);
+ if(fade){$('blackout').classList.add('dark');await sleep(160,signal);}
+ video.currentTime=0;
+ await new Promise((resolve,reject)=>{
+  const cleanup=()=>{clearTimeout(timer);signal.removeEventListener('abort',abort);};
+  const done=()=>{cleanup();resolve();};
+  const bad=error=>{cleanup();reject(error);};
+  const abort=()=>bad(cancelled());
+  const timer=setTimeout(()=>bad(new Error('영상 재생이 지연되고 있습니다. 다시 시작해 주세요.')),8000);
+  signal.addEventListener('abort',abort,{once:true});
+  Promise.resolve().then(()=>video.play()).then(done,bad);
+ });
+ if(signal.aborted){video.pause();throw cancelled();}
+ videos.forEach(v=>{v.hidden=v!==video;if(v!==video)v.pause();});
+ show('empty-frame',false);activeVideo=video;
+ if(fade){await sleep(50,signal);$('blackout').classList.remove('dark');}
+}
+function untilEnded(video,signal=controller.signal){
+ return new Promise((resolve,reject)=>{
+  const cleanup=()=>{video.removeEventListener('ended',done);video.removeEventListener('error',bad);signal.removeEventListener('abort',abort);};
+  const done=()=>{cleanup();resolve();};
+  const bad=()=>{cleanup();reject(new Error('영상 재생 중 오류가 발생했습니다. 다시 시작해 주세요.'));};
+  const abort=()=>{cleanup();reject(cancelled());};
+  if(signal.aborted){reject(cancelled());return;}
+  video.addEventListener('ended',done,{once:true});video.addEventListener('error',bad,{once:true});signal.addEventListener('abort',abort,{once:true});
+  if(video.ended)done();
+ });
+}
+function refresh(){
+ $('counter').textContent=`${answer.value.length} / 1600`;
+ $('send').disabled=busy||composing||!answer.value.trim()||!['M01','M02','M03','M07','M08'].includes(state)||(state==='M08'&&!isApology(answer.value));
+}
+function renderChoices(){
+ $('thoughts').replaceChildren();
+ (scenes[state]?.choices||[]).forEach((choice,i)=>{
+  const button=document.createElement('button');button.className='thought';button.type='button';button.setAttribute('aria-pressed','false');
+  const number=document.createElement('span');number.className='number';number.textContent=String(i+1).padStart(2,'0');
+  const content=document.createElement('span');content.className='thought-content';
+  const label=document.createElement('span');label.textContent=choice.label;content.append(label);
+  if(choice.tag){const tag=document.createElement('small');tag.textContent=choice.tag;content.append(tag);}
+  button.append(number,content);
+  button.addEventListener('click',()=>{
+   if(busy)return;
+   if(choice.apology){run(()=>enter('M08'));return;}
+   $('thoughts').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+   answer.value=choice.reply||choice.label;show('filter-message',false);refresh();
+   answer.focus({preventScroll:true});answer.setSelectionRange(answer.value.length,answer.value.length);
   });
+  $('thoughts').append(button);
+ });
+ show('thoughts',!!scenes[state]?.choices?.length);
 }
-async function playVideo(video){
-  const token=generation;let timeout;
-  try{await Promise.race([video.play(),new Promise((_,fail)=>{timeout=setTimeout(()=>fail(new Error('영상 재생이 지연됩니다. 다시 불러오기를 눌러 주세요.')),8000);})]);}
-  finally{clearTimeout(timeout);}
-  if(token!==generation)throw new Error('cancelled');
-  clearInterval(watchdog);let previous=video.currentTime,lastProgress=performance.now();
-  watchdog=setInterval(()=>{
-    if(token!==generation||state==='error'||state==='ending'){clearInterval(watchdog);return;}
-    if(video.currentTime!==previous||video.ended){previous=video.currentTime;lastProgress=performance.now();}
-    else if(performance.now()-lastProgress>15000)showError('영상이 멈췄습니다. 다시 불러오기를 눌러 주세요.');
-  },2000);
-}
-function mode(name){$('compose-mode').setAttribute('aria-selected',String(name==='compose'));$('direct-mode').setAttribute('aria-selected',String(name==='direct'));}
-function refreshInput(){
-  $('counter').textContent=`${answer.value.length} / 1600`;
-  $('send').disabled=!['question1','question2'].includes(state)||!answer.value.trim()||(state==='question2'&&selectedThought===null);
-  const text=normalize(answer.value);
-  $('import-article').disabled=text.includes(normalize(excerpts.intro));
-  $('import-instagram').disabled=extracting||text.includes(normalize(excerpts.activity));
-  $('article-excerpt').setAttribute('aria-pressed',String(text.includes(normalize(excerpts.intro))||articleSelected));
-  if(!extracting)$('instagram-action').textContent=text.includes(normalize(excerpts.activity))?'답변에 가져왔습니다':'클릭해서 정보 가져오기';
-}
-function insertQuote(text){
-  if(state!=='question1')return;
-  const start=answer.selectionStart??answer.value.length,end=answer.selectionEnd??start;
-  const before=answer.value.slice(0,start),after=answer.value.slice(end);
-  const insert=(before&&!/\s$/.test(before)?' ':'')+text+(after&&!/^\s/.test(after)?' ':'');
-  if(before.length+insert.length+after.length>1600){$('announcement').textContent='답변 길이를 줄인 뒤 다시 가져와 주세요.';return;}
-  answer.value=before+insert+after;answer.focus();answer.setSelectionRange(start+insert.length,start+insert.length);mode('compose');refreshInput();
-  $('announcement').textContent='자료의 문장을 답변에 가져왔습니다.';
-}
-async function typeHuman(text,status){
-  visible('conversation',true);visible('typing',true);$('human-message').textContent='';$('status').textContent=status;
-  await wait(650);visible('typing',false);
-  for(const char of text){$('human-message').textContent+=char;await wait(27);}
-}
-async function begin(){
-  if(state!=='ready')return;setState('typing');visible('welcome',false);$('step').textContent='01 / 02';
-  await playVideo(idle);await typeHuman(questions[0],'HUMAN IS TYPING');$('status').textContent='RETRIEVING CONTEXT';await wait(900);
-  setState('question1');visible('sources',true);visible('composer',true);$('status').textContent='SOURCE MATERIAL';refreshInput();
-}
-async function secondQuestion(){
-  visible('sources',false);visible('composer',false);answer.value='';setState('typing');await wait(650);
-  $('step').textContent='02 / 02';await typeHuman(questions[1],'HUMAN IS TYPING');await wait(650);
-  setState('question2');$('status').textContent='RESPONSE CANDIDATES';visible('thoughts',true);visible('composer',true);visible('input-modes',false);answer.readOnly=true;
-  answer.placeholder='떠오른 응답 중 하나를 선택하세요';$('hint').textContent='떠오른 응답을 선택하고 전송하세요.';refreshInput();
-}
-async function rejectAnswer(){
-  setState('rejecting');extracting=false;visible('sources',false);visible('thoughts',false);visible('composer',false);$('status').textContent='EVALUATING RESPONSE';
-  await wait(400);await videoReady(reject);
-  $('blackout').classList.remove('reveal');$('blackout').classList.add('dark');await wait(170);
-  reject.currentTime=0;reject.hidden=false;idle.pause();await playVideo(reject);await wait(60);
-  $('blackout').classList.add('reveal');$('blackout').classList.remove('dark');await wait(220);
-  await typeHuman(rejection,'HUMAN IS TYPING');$('status').textContent='CONNECTION LOST';
-  // Video2 remains visible for its full performance. Do not cut off the reaction.
+async function enter(next){
+ busy=true;setState(next);answer.value='';composing=false;answer.disabled=false;
+ for(const id of ['composer','thoughts','outgoing','time-skip'])show(id,false);
+ show('filter-message',false);refresh();
+ $('step').textContent=next==='END'?'08 / 08':`${next.slice(1)} / 08`;
+ if(next==='END'){
+  show('conversation',false);show('ending',true);$('status').textContent='CONNECTION LOST';videos.forEach(v=>v.pause());busy=false;return;
+ }
+ show('conversation',next!=='M05');$('human-message').textContent=scenes[next].human;
+ if(next==='M04'){
+  $('status').textContent='ASSIGNMENT SUBMITTED';await sleep(1100);
+  await switchVideo('exit',true);await untilEnded($('exit-video'));await enter(advance(next,'ended'));return;
+ }
+ if(next==='M05'){
+  videos.forEach(v=>{v.pause();v.hidden=true;});activeVideo=null;show('empty-frame',true);
+  $('status').textContent='HUMAN OFFLINE';show('time-skip',true);await sleep(2400);await enter(advance(next,'elapsed'));return;
+ }
+ if(next==='M06'){
+  show('conversation',false);$('status').textContent='HUMAN RECONNECTED';await switchVideo('return');
+  await sleep(4100);show('conversation',true);
+  await untilEnded($('return-video'));await enter(advance(next,'ended'));return;
+ }
+ await switchVideo(['M07','M08'].includes(next)?'angry':'idle',next==='M07');
+ $('status').textContent=next==='M08'?'RESPONSE RESTRICTED':next==='M03'?'GENERATING EVIDENCE':'WAITING FOR RESPONSE';
+ $('compose-label').textContent=next==='M08'?'REQUIRED RESPONSE':'RESPONSE';
+ answer.placeholder=next==='M08'?'죄송합니다':'답변을 고르거나 직접 입력하세요';
+ $('hint').textContent=next==='M08'?'「죄송합니다」를 직접 입력하세요.':next==='M03'?'확인되지 않은 근거입니다. 보낼 답변을 선택하세요.':'선택한 문장을 수정해서 보내도 됩니다.';
+ renderChoices();show('composer',true);busy=false;refresh();
+ if(next==='M08')answer.focus({preventScroll:true});
 }
 async function send(){
-  if($('send').disabled)return;
-  const previous=state,value=answer.value;setState('evaluating');$('send').disabled=true;answer.disabled=true;
-  $('status').textContent='RESPONDING';await wait(650);answer.disabled=false;
-  if(previous==='question1'&&validFirstAnswer(value))await secondQuestion();else await rejectAnswer();
+ if($('send').disabled||busy||composing)return;
+ const previous=state,value=answer.value,next=advance(previous,'reply',value);
+ if(previous==='M07'){
+  if(next==='M08'){await enter(next);return;}
+  $('filter-message').textContent=blocked;show('filter-message',true);$('status').textContent='RESPONSE BLOCKED';return;
+ }
+ if(next===previous)return;
+ busy=true;refresh();show('thoughts',false);show('composer',false);
+ $('sent-message').textContent=previous==='M08'?apology:value;show('outgoing',true);$('status').textContent='RESPONSE SENT';
+ await sleep(previous==='M08'?3000:1000);await enter(next);
 }
 async function reset(){
-  clearInterval(watchdog);controller.abort();controller=new AbortController();generation++;const token=generation;
-  setState('loading');extracting=false;articleSelected=false;selectedThought=null;idle.pause();reject.pause();reject.hidden=true;
-  idle.currentTime=0;reject.currentTime=0;answer.value='';answer.disabled=false;answer.readOnly=false;answer.placeholder='답변을 입력하세요';
-  for(const id of ['sources','thoughts','composer','ending','error','conversation','typing','import-article'])visible(id,false);
-  visible('welcome',true);visible('input-modes',true);mode('direct');
-  $('blackout').classList.remove('dark','reveal');$('status').textContent='LOADING HUMAN';$('step').textContent='00 / 02';
-  $('hint').textContent='자료에서 구절을 가져오거나 직접 입력하세요.';$('extraction-note').textContent='';$('human-message').textContent='';
-  $('start').disabled=true;$('start').textContent='영상 준비 중';$('article-excerpt').setAttribute('aria-pressed','false');
-  document.querySelectorAll('.thought').forEach(button=>button.setAttribute('aria-pressed','false'));
-  await Promise.all([videoReady(idle),videoReady(reject)]);if(token!==generation)return;
-  await playVideo(idle);if(token!==generation)return;setState('ready');$('status').textContent='AWAITING INPUT';$('start').disabled=false;$('start').textContent='START';refreshInput();
+ controller.abort();controller=new AbortController();const signal=controller.signal;
+ busy=true;composing=false;setState('loading');activeVideo=null;
+ videos.forEach(v=>{v.pause();v.hidden=true;if(v.error)v.load();});
+ for(const id of ['conversation','thoughts','composer','outgoing','time-skip','ending','error','empty-frame'])show(id,false);
+ $('blackout').classList.remove('dark');show('welcome',true);$('idle-video').hidden=false;
+ $('status').textContent='LOADING HUMAN';$('step').textContent='00 / 08';$('start').disabled=true;$('start').textContent='영상 준비 중';answer.value='';
+ await Promise.all(videos.map(v=>ready(v,signal)));if(signal.aborted)throw cancelled();
+ await switchVideo('idle');setState('ready');busy=false;$('status').textContent='HUMAN ONLINE';$('start').disabled=false;$('start').textContent='START';
 }
-thoughts.forEach((text,index)=>{
-  const button=document.createElement('button');button.className='thought';button.setAttribute('aria-pressed','false');button.style.animationDelay=`${index*.07}s`;
-  const number=document.createElement('span');number.className='number';number.textContent=String(index+1).padStart(2,'0');
-  const label=document.createElement('span');label.textContent=text;button.append(number,label);
-  button.addEventListener('click',()=>{if(state!=='question2')return;selectedThought=index;answer.value=text;document.querySelectorAll('.thought').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));refreshInput();});
-  $('thoughts').append(button);
-});
-$('start').addEventListener('click',()=>run(begin));$('send').addEventListener('click',()=>run(send));
-$('restart').addEventListener('click',()=>run(reset));$('retry').addEventListener('click',()=>{idle.load();reject.load();run(reset);});
-answer.addEventListener('input',refreshInput);
-answer.addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();run(send);}});
-for(const name of ['compose','direct'])$(name+'-mode').addEventListener('click',()=>{if(state==='question1'){mode(name);answer.focus();}});
-$('article-excerpt').addEventListener('click',()=>{if(state==='question1'){articleSelected=true;visible('import-article',true);mode('compose');refreshInput();}});
-$('import-article').addEventListener('click',()=>{articleSelected=false;insertQuote(excerpts.intro);});
-$('import-instagram').addEventListener('click',()=>run(async()=>{
-  if(state!=='question1'||extracting||$('import-instagram').disabled)return;extracting=true;const token=generation;
-  $('instagram-action').textContent='정보 추출 중…';$('extraction-note').textContent='프로필 소개를 확인하고 있습니다.';refreshInput();
-  await wait(600,token);extracting=false;if(state!=='question1'){refreshInput();return;}insertQuote(excerpts.activity);$('extraction-note').textContent='프로필 소개를 답변 문장으로 정리했습니다.';refreshInput();
-}));
-reject.addEventListener('ended',()=>{if(state!=='rejecting')return;clearInterval(watchdog);setState('ending');$('status').textContent='DISCONNECTED';visible('ending',true);$('restart').focus();});
-for(const video of [idle,reject])video.addEventListener('error',()=>{if(state!=='loading'&&state!=='error')showError('영상을 재생하지 못했습니다. 다시 불러오기를 눌러 주세요.');});
+$('start').addEventListener('click',()=>{if(state!=='ready'||busy)return;show('welcome',false);run(()=>enter('M01'));});
+$('send').addEventListener('click',()=>run(send));
+answer.addEventListener('input',()=>{show('filter-message',false);refresh();});
+answer.addEventListener('compositionstart',()=>{composing=true;refresh();});
+answer.addEventListener('compositionend',()=>{composing=false;refresh();});
+answer.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!composing&&event.keyCode!==229){event.preventDefault();run(send);}});
+for(const id of ['restart','retry'])$(id).addEventListener('click',()=>run(reset));
+for(const video of videos)video.addEventListener('error',()=>{if(!['loading','error'].includes(state))fail(new Error('영상을 재생할 수 없습니다. 다시 시작해 주세요.'));});
+let previousTime=0,lastProgress=performance.now(),watched=null;
+setInterval(()=>{
+ if(!activeVideo||['error','END'].includes(state)||document.hidden){lastProgress=performance.now();return;}
+ if(watched!==activeVideo||activeVideo.currentTime!==previousTime||activeVideo.ended){watched=activeVideo;previousTime=activeVideo.currentTime;lastProgress=performance.now();}
+ else if(performance.now()-lastProgress>20000)fail(new Error('영상 재생이 멈췄습니다. 다시 시작해 주세요.'));
+},2000);
 run(reset);
-new ResizeObserver(entries=>document.documentElement.style.setProperty('--composer-height',`${entries[0].target.getBoundingClientRect().height}px`)).observe($('composer'));
 })();
