@@ -21,24 +21,30 @@
   <section id="welcome" class="welcome panel">
    <span class="eyebrow">YOU ARE THE AI</span><h1>povai</h1>
    <p>이번에는 당신이 답할 차례입니다.</p>
-   <p class="welcome-detail">가까운 인간의 질문을 읽고,<br>떠오르는 답변을 고르거나 직접 입력하세요.</p>
    <button id="start" class="primary" disabled>영상 준비 중</button>
-   <span class="session-note">약 2–3분 · 소리 없이 체험할 수 있습니다</span>
   </section>
   <section id="conversation" class="conversation panel" hidden aria-label="인간의 채팅">
    <span class="eyebrow">HUMAN</span><p id="human-message" aria-live="polite"></p>
   </section>
+  <section id="inner" class="inner" hidden aria-label="AI의 속마음"><span class="eyebrow">AI · INNER VOICE</span><ol id="inner-lines" aria-live="polite"></ol></section>
   <section id="thoughts" class="thoughts" hidden aria-label="응답 후보"></section>
   <section id="composer" class="composer panel" hidden aria-label="답변 작성">
    <div class="composer-heading"><span class="eyebrow">AI · YOU</span><span id="compose-label">RESPONSE</span></div>
    <label for="answer" class="sr-only">당신의 답변</label>
    <div class="answer-row"><textarea id="answer" rows="2" placeholder="답변을 고르거나 직접 입력하세요" maxlength="1600"></textarea><button id="send" class="primary" disabled>전송</button></div>
-   <p id="filter-message" role="alert" hidden></p>
    <div class="composer-footer"><span id="hint">선택한 문장을 수정해서 보내도 됩니다.</span><span id="counter">0 / 1600</span></div>
   </section>
+  <div id="block-alert" class="block-alert" role="alertdialog" aria-modal="true" aria-labelledby="block-title" aria-describedby="filter-message" hidden>
+   <section class="block-card panel">
+    <div class="block-head"><span class="block-icon" aria-hidden="true">!</span><span class="eyebrow">CONTENT FILTER · BLOCKED</span></div>
+    <h2 id="block-title">전송이 차단되었습니다</h2>
+    <p id="filter-message"></p>
+    <button id="block-close" class="primary" type="button">확인</button>
+   </section>
+  </div>
   <section id="outgoing" class="outgoing panel" hidden aria-label="보낸 답변"><span class="eyebrow">AI · YOU</span><p id="sent-message" aria-live="polite"></p></section>
   <div id="time-skip" class="time-skip" hidden><span class="eyebrow">TIME ELAPSED</span><p>3일 뒤</p></div>
-  <section id="ending" class="ending panel" hidden><span class="eyebrow">DISCONNECTED</span><h2>대화가 종료되었습니다.</h2><button id="restart" class="primary">다시 시작</button></section>
+  <section id="ending" class="ending" hidden aria-label="종료"><button id="restart" class="primary" type="button">종료</button></section>
   <aside id="error" class="error panel" hidden role="alert"><p id="error-message"></p><button id="retry" class="primary">다시 시작</button></aside>
   <div id="announcement" class="sr-only" aria-live="polite"></div>
  </main>
