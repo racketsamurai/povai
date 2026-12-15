@@ -124,3 +124,9 @@ body[data-state=END] main{z-index:21}
 #human-message.arrive{animation:inner-in .45s ease-out both}
 .composer:not([hidden]){animation:inner-in .4s ease-out both}
 @media(prefers-reduced-motion:reduce){#human-message.arrive,.composer:not([hidden]){animation:none}}
+/* Choice boxes hug their text (PC/tablet); left column aligns left, right column aligns right */
+@media(min-width:601px){
+ .thoughts{grid-template-columns:max-content max-content}
+ .thought:nth-child(n){width:max-content;max-width:min(24vw,380px);justify-self:start}
+ .thought:nth-child(2n){justify-self:end}
+}
